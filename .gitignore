@@ -13,3 +13,4 @@ private_uploads/
 server.js
 
 .vercel/
+.cardio-*-local.mjs
