@@ -205,9 +205,12 @@ async function main() {
 
   const accessToken = process.env.FIRESTORE_ACCESS_TOKEN?.trim();
   if (!accessToken) throw new Error('FIRESTORE_ACCESS_TOKEN requis.');
+  const clock = await fetch('https://firestore.googleapis.com', { method: 'HEAD' });
+  const serverTime = Date.parse(clock.headers.get('date'));
+  if (!Number.isFinite(serverTime)) throw new Error('Horloge Firestore indisponible.');
   const result = await stageFirestoreSnapshot({
     sourcePath: `projects/${projectId}/databases/${databaseId}/documents`,
-    readAt: new Date(Date.now() - 1000).toISOString(),
+    readAt: new Date(serverTime - 1000).toISOString(),
     getAccessToken: async () => accessToken,
     destination,
   });

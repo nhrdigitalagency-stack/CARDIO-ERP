@@ -1,3 +1,4 @@
+import 'express-async-errors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
 import { authenticateRequest, requireAuth, requireSupabaseConfigured } from './middleware/auth';
@@ -73,6 +74,7 @@ export function createApiApp({ streamDurationMs }: { streamDurationMs?: number }
 
   // Safe error handler (never exposes secrets or stack traces to client)
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    if (err?.status === 409) return res.status(409).json({ error: err.message });
     if (err?.message === 'SUPABASE_NOT_CONFIGURED') {
       return res.status(503).json({
         error: 'Base de données Supabase non configurée.',

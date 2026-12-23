@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { createApiApp } from '../server/app';
+import { createApiApp } from './app';
 
 const app = createApiApp({ streamDurationMs: 25000 });
 

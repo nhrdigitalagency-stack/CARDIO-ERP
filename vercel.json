@@ -1,12 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "vite build",
+  "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/index.mjs": {
       "maxDuration": 60,
-      "includeFiles": "{guide-media/**,supabase/schema.sql}"
+      "includeFiles": "{build/api.mjs,guide-media/**,supabase/schema.sql}"
     }
   },
   "rewrites": [
