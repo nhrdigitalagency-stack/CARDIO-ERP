@@ -12,3 +12,4 @@ public/assets/aistudio/*
 private_uploads/
 server.js
 
+.vercel/

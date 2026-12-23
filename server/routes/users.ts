@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { repository } from '../repositories/SupabaseRepository';
-import { hashPassword, sanitizeUser } from '../services/security';
+import { generateAccessCode, hashAccessCode, hashPassword, sanitizeUser } from '../services/security';
 import {
   logAuditSafe,
   requireAnyPermission,
@@ -30,7 +30,7 @@ const createUserSchema = z.object({
   phone: z.string().optional(),
   roles: z.array(roleEnum).min(1, 'Au moins un rôle requis'),
   patientId: z.string().optional(),
-  password: z.string().min(8, 'Mot de passe minimum 8 caractères'),
+  password: z.string().min(8, 'Mot de passe minimum 8 caractères').optional(),
 });
 
 const updateUserSchema = z.object({
@@ -93,7 +93,8 @@ usersRouter.post('/', requirePermission('users:manage'), async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  const passwordHash = await hashPassword(parsed.data.password);
+  const accessCode = generateAccessCode();
+  const passwordHash = parsed.data.password ? await hashPassword(parsed.data.password) : undefined;
   const created = await repository.createUser({
     email: parsed.data.email,
     username: parsed.data.username,
@@ -107,6 +108,7 @@ usersRouter.post('/', requirePermission('users:manage'), async (req, res) => {
     isActive: true,
     isDemo: false,
     passwordHash,
+    accessCodeHash: hashAccessCode(accessCode),
     createdAt: now,
     updatedAt: now,
   });
@@ -121,7 +123,17 @@ usersRouter.post('/', requirePermission('users:manage'), async (req, res) => {
   );
   emitSyncEvent('user');
 
-  return res.status(201).json({ user: sanitizeUser(created) });
+  return res.set('Cache-Control', 'no-store').status(201).json({ user: sanitizeUser(created), accessCode });
+});
+
+usersRouter.post('/:id/access-code', requirePermission('users:manage'), async (req, res) => {
+  const user = await repository.findUserById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+
+  const accessCode = generateAccessCode();
+  await repository.replaceAccessCode(user._id, hashAccessCode(accessCode));
+  await logAuditSafe(req, 'ACCESS_CODE_RENEWED', 'user', user._id, 'SECURITY', 'Code de connexion renouvelé');
+  return res.set('Cache-Control', 'no-store').json({ accessCode });
 });
 
 usersRouter.patch('/:id', requirePermission('users:manage'), async (req, res) => {

@@ -35,6 +35,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const route = useAppRoute();
   const [identifier, setIdentifier] = useState('');
+  const [code, setCode] = useState('');
+  const [useCode, setUseCode] = useState(true);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -70,7 +72,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       const res = await apiFetch<{ user: PublicUser; csrfToken?: string; sessionToken?: string }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify(useCode ? { code } : { identifier, password }),
       });
       setSessionToken(res.sessionToken);
       setMemoryCsrfToken(res.csrfToken);
@@ -316,6 +318,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </form>
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              {useCode ? (
+                <label className="block text-sm font-medium text-[#172B45] dark:text-slate-200">
+                  Code de connexion
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="CARDIO-…"
+                    className="mt-1.5 w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+                  />
+                </label>
+              ) : (
+                <>
               <div>
                 <label className="block text-sm font-medium text-[#172B45] dark:text-slate-200 mb-1.5">
                   Nom d’utilisateur ou adresse e-mail
@@ -357,14 +376,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   </button>
                 </div>
               </div>
+                </>
+              )}
 
               <div className="flex items-center justify-between text-xs pt-1">
                 <button
                   type="button"
-                  onClick={() => navigate('/login/mot-de-passe-oublie')}
+                  onClick={() => { setUseCode(!useCode); setShowPassword(false); setCode(''); setPassword(''); }}
                   className="text-[#1265A3] dark:text-sky-400 hover:underline font-medium"
                 >
-                  Mot de passe oublié ?
+                  {useCode ? 'Connexion avec mot de passe' : 'Connexion avec un code'}
                 </button>
                 <button
                   type="button"
@@ -375,6 +396,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   Activer mon espace patient
                 </button>
               </div>
+              {!useCode && (
+                <button type="button" onClick={() => navigate('/login/mot-de-passe-oublie')} className="text-xs text-[#1265A3] dark:text-sky-400 hover:underline">
+                  Mot de passe oublié ?
+                </button>
+              )}
 
               <button
                 type="submit"

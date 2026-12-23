@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isSupabaseConfigured, isWhatsAppConfigured } from '../config/env';
 import { repository } from '../repositories/SupabaseRepository';
 import { APPOINTMENT_TYPE_LABELS, EXAMINATION_TYPE_LABELS, FOLLOWUP_TYPE_LABELS } from '../../src/shared/constants';
@@ -26,17 +27,11 @@ export interface ReminderRunSummary {
 
 let schedulerInterval: ReturnType<typeof setInterval> | null = null;
 let initialTimeout: ReturnType<typeof setTimeout> | null = null;
-let running = false;
-let lastReminderRunAt: string | null = null;
 
 function isoDateOffset(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-export function getLastReminderRunAt(): string | null {
-  return lastReminderRunAt;
 }
 
 /**
@@ -63,11 +58,12 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
     whatsappSkipped: 0,
   };
 
-  if (!isSupabaseConfigured() || running) {
+  const lease = randomUUID();
+  if (!isSupabaseConfigured() || !(await repository.claimReminderRun(lease))) {
     return summary;
   }
 
-  running = true;
+  let completed = false;
   try {
     const settings = await repository.getClinicSettings();
     const autoEnabled = settings?.notificationChannels?.autoRemindersEnabled ?? true;
@@ -190,7 +186,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
       const staffWaAlready = await repository.hasReminderBeenSent(staffWaKey);
 
       if (assignee?.isActive && !staffEmailAlready) {
-        await repository.createNotification({
+        remindedThisFollowUp = await repository.createReminderNotification(`${staffEmailKey}:${assignee._id}`, {
           recipientUserId: assignee._id,
           recipientRoles: [],
           eventType: 'SUIVI_A_EFFECTUER',
@@ -199,7 +195,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
           linkModule: 'follow-ups',
           relatedEntityId: fup._id,
           readByUserIds: [],
-          channel: whatsappChannelEnabled ? 'WHATSAPP' : 'EMAIL',
+          channel: 'INTERNE',
           createdAt: executedAt,
         });
 
@@ -324,7 +320,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
 
       let escalated = false;
       if (!(await repository.hasReminderBeenSent(taskKey))) {
-        await repository.createNotification({
+        escalated = await repository.createReminderNotification(`${taskKey}:${assignee._id}`, {
           recipientUserId: assignee._id,
           recipientRoles: [],
           eventType: 'TACHE_EN_RETARD',
@@ -333,7 +329,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
           linkModule: 'tasks',
           relatedEntityId: task._id,
           readByUserIds: [],
-          channel: 'EMAIL',
+          channel: 'INTERNE',
           createdAt: executedAt,
         });
 
@@ -388,7 +384,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
       const doctorFullName = `${targetDoctor.title ? targetDoctor.title + ' ' : ''}${targetDoctor.firstName} ${targetDoctor.lastName}`.trim();
 
       if (!(await repository.hasReminderBeenSent(examKey))) {
-        await repository.createNotification({
+        escalated = await repository.createReminderNotification(`${examKey}:${targetDoctor._id}`, {
           recipientUserId: targetDoctor._id,
           recipientRoles: ['MEDECIN'],
           eventType: 'EXAMEN_A_INTERPRETER',
@@ -397,7 +393,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
           linkModule: 'examinations',
           relatedEntityId: ex._id,
           readByUserIds: [],
-          channel: 'EMAIL',
+          channel: 'INTERNE',
           createdAt: executedAt,
         });
 
@@ -434,7 +430,7 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
       if (escalated) summary.examsEscalated += 1;
     }
 
-    lastReminderRunAt = executedAt;
+    completed = true;
     if (
       summary.appointmentsReminded > 0 ||
       summary.followUpsReminded > 0 ||
@@ -444,11 +440,8 @@ export async function runAutomaticReminders(options?: { manualTrigger?: boolean;
       emitSyncEvent(['notification', 'followup', 'task', 'examination']);
     }
     return summary;
-  } catch (err: any) {
-    console.error('[REMINDER_SCHEDULER_ERROR]', err?.message || err);
-    return summary;
   } finally {
-    running = false;
+    await repository.finishReminderRun(lease, completed);
   }
 }
 

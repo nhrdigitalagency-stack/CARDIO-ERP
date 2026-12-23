@@ -73,6 +73,7 @@ export const MODULE_BASE_PATHS: Record<NavModuleId, string> = {
   finance: '/finances',
   statistics: '/statistiques',
   admin: '/administration',
+  guide: '/guide',
 };
 
 export function resolveModuleFromPath(pathname: string): NavModuleId | null {
@@ -102,6 +103,8 @@ export function resolveModuleFromPath(pathname: string): NavModuleId | null {
       return 'finance';
     case 'statistiques':
       return 'statistics';
+    case 'guide':
+      return 'guide';
     case 'administration':
       return 'admin';
     default:

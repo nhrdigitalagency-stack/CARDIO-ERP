@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   Bell,
+  BookOpen,
   Calendar,
   CheckSquare,
   ChevronLeft,
@@ -43,6 +44,7 @@ export type NavModuleId =
   | 'finance'
   | 'statistics'
   | 'admin'
+  | 'guide'
   | 'patient-portal';
 
 type NavGroup = 'PILOTAGE' | 'CLINIQUE' | 'COORDINATION' | 'ADMINISTRATION';
@@ -153,6 +155,13 @@ const NAV_ITEMS: NavItem[] = [
     group: 'ADMINISTRATION',
     icon: Settings,
     visible: (u) => hasAnyPerm(u, ['users:manage', 'settings:manage', 'audit:read']),
+  },
+  {
+    id: 'guide',
+    label: 'Guide',
+    group: 'PILOTAGE',
+    icon: BookOpen,
+    visible: () => true,
   },
 ];
 

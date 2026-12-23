@@ -18,8 +18,7 @@ import { hashPassword } from '../services/security';
 import { logAuditSafe, requireSupabaseConfigured } from '../middleware/auth';
 import type { SystemStatusResponse } from '../../src/shared/types';
 import { emitSyncEvent } from '../services/eventBus';
-import { startSupabaseRealtime } from '../services/supabaseRealtime';
-import { getLastReminderRunAt, startReminderScheduler } from '../services/reminderScheduler';
+import { runAutomaticReminders } from '../services/reminderScheduler';
 
 export const systemRouter = Router();
 
@@ -61,8 +60,6 @@ systemRouter.get('/status', async (_req, res) => {
     supabaseSchemaReady = Boolean(check.schemaReady);
     supabaseError = check.error;
     if (check.ok && check.schemaReady) {
-      startSupabaseRealtime();
-      startReminderScheduler();
       try {
         hasAnyUsers = await repository.hasAnyUsers();
         hasDemoData = await repository.hasDemoData();
@@ -97,7 +94,9 @@ systemRouter.get('/status', async (_req, res) => {
     sessionSecretConfigured: cfg.sessionSecretConfigured,
     hasDemoData,
     hasAnyUsers,
-    lastReminderRunAt: getLastReminderRunAt() || undefined,
+    lastReminderRunAt: supabaseSchemaReady
+      ? await repository.getLastReminderRunAt().catch(() => null)
+      : undefined,
   };
   res.json(payload);
 });
@@ -118,8 +117,6 @@ systemRouter.post('/test-connections', async (_req, res) => {
 
   let hasAnyUsers = false;
   if (supabaseResult.ok && supabaseResult.schemaReady) {
-    startSupabaseRealtime();
-    startReminderScheduler();
     hasAnyUsers = await repository.hasAnyUsers().catch(() => false);
   }
 
@@ -143,6 +140,16 @@ systemRouter.post('/test-connections', async (_req, res) => {
       provider: cfg.whatsappProvider,
     },
   });
+});
+
+systemRouter.post('/scheduled-reminders', requireSupabaseConfigured, async (req, res) => {
+  const secret = process.env.CARDIO_CRON_SECRET?.trim();
+  if (!secret || secret.length < 32) return res.sendStatus(503);
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  if (!timingSafeEqual(digest(req.get('Authorization') || ''), digest(`Bearer ${secret}`))) {
+    return res.sendStatus(401);
+  }
+  return res.json(await runAutomaticReminders());
 });
 
 // Serves the exact PostgreSQL + RLS migration script so admins can copy it into Supabase SQL Editor

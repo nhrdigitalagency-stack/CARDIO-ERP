@@ -61,7 +61,7 @@ const createConsultationSchema = z.object({
   treatmentsText: z.string().optional(),
   prescriptionLines: z.array(prescriptionLineSchema).optional(),
   recommendations: z.string().optional(),
-  nextControlDate: z.string().optional(),
+  nextControlDate: z.iso.date().optional(),
 });
 
 function computeBmi(vitals: any) {
@@ -151,143 +151,27 @@ consultationsRouter.patch('/:id', requirePermission('consultations:write'), asyn
     ...parsed.data,
     vitals,
     updatedAt: new Date().toISOString(),
-  });
+  }, true);
 
   await logAuditSafe(req, 'CONSULTATION_DRAFT_UPDATED', 'consultation', updated._id, 'INFO', 'Mise à jour brouillon');
   emitSyncEvent(['consultation', 'patient']);
   return res.json({ consultation: updated });
 });
 
-// Validate consultation -> locks record, creates prescribed exams & prescriptions, updates medicalRecord
 consultationsRouter.post('/:id/validate', requirePermission('consultations:validate'), async (req, res) => {
-  const existing = await repository.findConsultationById(req.params.id);
-  if (!existing) return res.status(404).json({ error: 'Consultation introuvable.' });
-  if (existing.status === 'VALIDEE') {
-    return res.status(400).json({ error: 'Cette consultation est déjà validée.' });
+  const id = req.params.id;
+  const result = await repository.validateConsultation(id, req.user!._id);
+  if (result === 'missing') return res.status(404).json({ error: 'Consultation introuvable.' });
+  if (result === 'forbidden') return res.status(403).json({ error: 'Validation non autorisée.' });
+
+  const [consultation, createdExams] = await Promise.all([
+    repository.findConsultationById(id), repository.listExaminationsForConsultation(id),
+  ]);
+  if (result === 'validated') {
+    await logAuditSafe(req, 'CONSULTATION_VALIDATED', 'consultation', id, 'INFO', 'Consultation validée et verrouillée');
+    emitSyncEvent(['consultation', 'patient', 'examination', 'followup', 'appointment', 'queue', 'notification']);
   }
-
-  const now = new Date().toISOString();
-  const validated = await repository.updateConsultation(existing._id, {
-    status: 'VALIDEE',
-    validatedAt: now,
-    validatedById: req.user!._id,
-    updatedAt: now,
-  });
-
-  // Update medicalRecord lastConsultationAt
-  await repository.upsertMedicalRecord(existing.patientId, {
-    lastConsultationAt: now,
-    primaryDoctorId: req.user!._id,
-  });
-
-  // Create formal Diagnosis records
-  if (existing.confirmedDiagnosis?.trim()) {
-    await repository.createDiagnosis({
-      patientId: existing.patientId,
-      consultationId: existing._id,
-      label: existing.confirmedDiagnosis.trim(),
-      type: 'RETENU',
-      authorId: req.user!._id,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  // Create Prescription document if lines exist
-  if (existing.prescriptionLines && existing.prescriptionLines.length > 0) {
-    await repository.createPrescription({
-      patientId: existing.patientId,
-      consultationId: existing._id,
-      doctorId: req.user!._id,
-      date: existing.date,
-      lines: existing.prescriptionLines,
-      notes: existing.recommendations,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  // Create Examination records for prescribed exams
-  const createdExams = [];
-  if (existing.prescribedExams && existing.prescribedExams.length > 0) {
-    for (const examType of existing.prescribedExams) {
-      const examNumber = await repository.getNextExamNumber();
-      const ex = await repository.createExamination({
-        examNumber,
-        patientId: existing.patientId,
-        prescribingDoctorId: req.user!._id,
-        consultationId: existing._id,
-        prescriptionDate: existing.date,
-        type: examType,
-        status: 'PRESCRIT',
-        sharedWithPatient: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      createdExams.push(ex);
-    }
-  }
-
-  // If nextControlDate is specified, suggest/create a follow-up reminder if requested
-  if (req.body?.autoCreateFollowUp && existing.nextControlDate) {
-    await repository.createFollowUp({
-      patientId: existing.patientId,
-      consultationId: existing._id,
-      type: 'CONTROLE_MEDICAL',
-      reason: `Contrôle post-consultation (${existing.reason})`,
-      dueDate: existing.nextControlDate,
-      assigneeId: req.user!._id,
-      priority: 'NORMALE',
-      status: 'A_EFFECTUER',
-      history: [
-        {
-          at: now,
-          byId: req.user!._id,
-          byName: `${req.user!.firstName} ${req.user!.lastName}`,
-          action: 'Suivi programmé lors de la validation de consultation',
-        },
-      ],
-      createdById: req.user!._id,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  // Mark linked appointment as TERMINE if present
-  if (existing.appointmentId) {
-    await repository.updateAppointment(existing.appointmentId, {
-      status: 'TERMINE',
-      consultationEndedAt: now,
-      updatedAt: now,
-    });
-  }
-
-  await logAuditSafe(
-    req,
-    'CONSULTATION_VALIDATED',
-    'consultation',
-    validated._id,
-    'INFO',
-    `Consultation validée et verrouillée pour ${validated.patientName}`
-  );
-
-  if (existing.nextControlDate) {
-    await repository.createNotification({
-      recipientRoles: ['ACCUEIL'],
-      eventType: 'CONTROLE_A_PROGRAMMER',
-      title: `Contrôle à programmer (${validated.patientName})`,
-      message: `Prochain contrôle recommandé vers le ${existing.nextControlDate}.`,
-      linkModule: 'appointments',
-      relatedEntityId: validated._id,
-      readByUserIds: [],
-      channel: 'INTERNE',
-      createdAt: now,
-    });
-  }
-
-  emitSyncEvent(['consultation', 'patient', 'examination', 'followup', 'appointment', 'queue', 'notification']);
-
-  return res.json({ consultation: validated, createdExams });
+  return res.json({ consultation, createdExams });
 });
 
 // Timestamped correction (addendum) on a validated consultation

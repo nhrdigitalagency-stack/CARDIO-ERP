@@ -57,7 +57,6 @@ export const ConsultationsPage: React.FC<{
   const [saving, setSaving] = useState(false);
 
   const [validateTarget, setValidateTarget] = useState<Consultation | null>(null);
-  const [autoFollowUp, setAutoFollowUp] = useState(true);
   const [validating, setValidating] = useState(false);
 
   const [amendTarget, setAmendTarget] = useState<Consultation | null>(null);
@@ -340,7 +339,6 @@ export const ConsultationsPage: React.FC<{
     try {
       const res = await apiFetch<{ consultation: Consultation }>(`/api/consultations/${validateTarget._id}/validate`, {
         method: 'POST',
-        body: JSON.stringify({ autoCreateFollowUp: autoFollowUp }),
       });
       notify('success', 'Consultation validée et verrouillée. Examens et ordonnances créés.');
       await load();
@@ -845,10 +843,9 @@ export const ConsultationsPage: React.FC<{
             Une fois validée, cette consultation ne pourra plus être modifiée silencieusement. Les examens prescrits et ordonnances seront générés automatiquement.
           </p>
           {validateTarget?.nextControlDate && (
-            <label className="flex items-center gap-2 text-xs p-3 rounded-lg bg-[#EAF4FC] dark:bg-[#073B70]/30">
-              <input type="checkbox" checked={autoFollowUp} onChange={(e) => setAutoFollowUp(e.target.checked)} />
-              Programmer automatiquement le suivi pour le {formatDateFr(validateTarget.nextControlDate)}
-            </label>
+            <p className="rounded-lg bg-[#EAF4FC] p-3 text-xs dark:bg-[#073B70]/30">
+              Le suivi du {formatDateFr(validateTarget.nextControlDate)} sera attribuÃ© au mÃ©decin de la consultation.
+            </p>
           )}
           <div className="flex justify-end gap-2">
             <button

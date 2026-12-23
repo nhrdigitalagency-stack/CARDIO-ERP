@@ -552,6 +552,9 @@ function mapAuditLog(r: any): AuditLog {
 
 function throwIfError(error: any, context: string): void {
   if (!error) return;
+  if (error.code === '23P01' && error.message?.includes('appointments_doctor_time_exclusion')) {
+    throw Object.assign(new Error('Ce médecin a déjà un rendez-vous sur ce créneau.'), { status: 409 });
+  }
   console.error(`[SUPABASE_ERROR:${context}]`, error);
   throw new Error(error.message || `Erreur Supabase (${context}).`);
 }
@@ -694,6 +697,18 @@ export class SupabaseRepository implements DataRepository {
     return data ? mapUser(data) : null;
   }
 
+  async findUserByAccessCodeHash(hash: string): Promise<User | null> {
+    const { data, error } = await this.getClient().from('users').select('*').eq('access_code_hash', hash).maybeSingle();
+    throwIfError(error, 'findUserByAccessCodeHash');
+    return data ? mapUser(data) : null;
+  }
+
+  async replaceAccessCode(id: string, hash: string): Promise<void> {
+    const { error } = await this.getClient().from('users')
+      .update({ access_code_hash: hash, updated_at: new Date().toISOString() }).eq('id', id).select('id').single();
+    throwIfError(error, 'replaceAccessCode');
+  }
+
   async listUsers(): Promise<User[]> {
     const sb = this.getClient();
     const { data, error } = await sb.from('users').select('*').order('created_at', { ascending: false });
@@ -701,7 +716,7 @@ export class SupabaseRepository implements DataRepository {
     return (data || []).map(mapUser);
   }
 
-  async createUser(data: Omit<User, '_id' | '_type'>): Promise<User> {
+  async createUser(data: Omit<User, '_id' | '_type'> & { accessCodeHash?: string }): Promise<User> {
     const sb = this.getClient();
     const id = makeId('user');
     const row = {
@@ -718,6 +733,7 @@ export class SupabaseRepository implements DataRepository {
       is_demo: Boolean(data.isDemo),
       patient_id: data.patientId || null,
       password_hash: data.passwordHash || null,
+      access_code_hash: data.accessCodeHash || null,
       last_login_at: data.lastLoginAt || null,
       created_at: data.createdAt,
       updated_at: data.updatedAt,
@@ -1463,7 +1479,7 @@ export class SupabaseRepository implements DataRepository {
     return mapConsultation(inserted);
   }
 
-  async updateConsultation(id: string, patch: Partial<Consultation>): Promise<Consultation> {
+  async updateConsultation(id: string, patch: Partial<Consultation>, draftOnly = false): Promise<Consultation> {
     const sb = this.getClient();
     const row: Record<string, any> = {};
     if (patch.date !== undefined) row.date = patch.date;
@@ -1488,14 +1504,28 @@ export class SupabaseRepository implements DataRepository {
     if (patch.corrections !== undefined) row.corrections = patch.corrections;
     if (patch.updatedAt !== undefined) row.updated_at = patch.updatedAt;
 
-    const { data: updated, error } = await sb
-      .from('consultations')
-      .update(row)
-      .eq('id', id)
-      .select(this.CONSULTATION_SELECT)
-      .single();
+    let query = sb.from('consultations').update(row).eq('id', id);
+    if (draftOnly) query = query.eq('status', 'BROUILLON');
+    const { data: updated, error } = await query.select(this.CONSULTATION_SELECT).maybeSingle();
     throwIfError(error, 'updateConsultation');
+    if (!updated) throw Object.assign(new Error('Consultation indisponible pour modification.'), { status: 409 });
     return mapConsultation(updated);
+  }
+
+  async validateConsultation(id: string, actorId: string) {
+    const sb = this.getClient();
+    const { data, error } = await sb.rpc('cardio_validate_consultation', {
+      p_consultation_id: id, p_actor_id: actorId,
+    });
+    throwIfError(error, 'validateConsultation');
+    return data as 'missing' | 'forbidden' | 'validated' | 'already_validated';
+  }
+
+  async listExaminationsForConsultation(id: string): Promise<Examination[]> {
+    const { data, error } = await this.getClient().from('examinations').select(this.EXAM_SELECT)
+      .eq('consultation_id', id).order('exam_number');
+    throwIfError(error, 'listExaminationsForConsultation');
+    return (data || []).map(mapExamination);
   }
 
   // ---------------- EXAMINATIONS & RESULTS ----------------
@@ -1893,10 +1923,41 @@ export class SupabaseRepository implements DataRepository {
       .slice(0, 50);
   }
 
+  async claimReminderRun(lease: string): Promise<boolean> {
+    const { data, error } = await this.getClient().rpc('cardio_claim_reminder_run', { p_lease: lease });
+    throwIfError(error, 'claimReminderRun');
+    return Boolean(data);
+  }
+
+  async finishReminderRun(lease: string, completed: boolean): Promise<void> {
+    const { error } = await this.getClient().rpc('cardio_finish_reminder_run', { p_lease: lease, p_completed: completed });
+    throwIfError(error, 'finishReminderRun');
+  }
+
+  async getLastReminderRunAt(): Promise<string | null> {
+    const { data, error } = await this.getClient().rpc('cardio_last_reminder_run');
+    throwIfError(error, 'getLastReminderRunAt');
+    return data;
+  }
+
   async createNotification(data: Omit<NotificationItem, '_id' | '_type'>): Promise<NotificationItem> {
-    const sb = this.getClient();
-    const row = {
-      id: makeId('notif'),
+    const { data: inserted, error } = await this.getClient().from('notifications')
+      .insert(this.notificationRow(makeId('notif'), data)).select('*').single();
+    throwIfError(error, 'createNotification');
+    return mapNotification(inserted);
+  }
+
+  async createReminderNotification(key: string, data: Omit<NotificationItem, '_id' | '_type'>): Promise<boolean> {
+    const id = `reminder-${crypto.createHash('sha256').update(key).digest('hex')}`;
+    const { data: inserted, error } = await this.getClient().from('notifications')
+      .upsert(this.notificationRow(id, data), { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    throwIfError(error, 'createReminderNotification');
+    return Boolean(inserted?.length);
+  }
+
+  private notificationRow(id: string, data: Omit<NotificationItem, '_id' | '_type'>) {
+    return {
+      id,
       recipient_user_id: data.recipientUserId || null,
       recipient_roles: data.recipientRoles || [],
       event_type: data.eventType,
@@ -1909,9 +1970,6 @@ export class SupabaseRepository implements DataRepository {
       is_demo: Boolean(data.isDemo),
       created_at: data.createdAt,
     };
-    const { data: inserted, error } = await sb.from('notifications').insert(row).select('*').single();
-    throwIfError(error, 'createNotification');
-    return mapNotification(inserted);
   }
 
   async markNotificationRead(id: string, userId: string): Promise<void> {
@@ -2168,4 +2226,4 @@ export class SupabaseRepository implements DataRepository {
   }
 }
 
-export const repository: DataRepository = new SupabaseRepository();
+export const repository = new SupabaseRepository();

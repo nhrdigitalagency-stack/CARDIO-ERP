@@ -28,6 +28,16 @@ export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, 12);
 }
 
+export const ACCESS_CODE_PATTERN = /^CARDIO-[A-Za-z0-9_-]{24}$/;
+
+export function generateAccessCode(): string {
+  return 'CARDIO-' + crypto.randomBytes(18).toString('base64url');
+}
+
+export function hashAccessCode(code: string): string {
+  return crypto.createHash('sha256').update(code).digest('hex');
+}
+
 export async function verifyPassword(plain: string, hash: string): Promise<boolean> {
   if (!hash) return false;
   return bcrypt.compare(plain, hash);

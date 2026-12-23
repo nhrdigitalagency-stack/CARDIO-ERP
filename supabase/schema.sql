@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS public.users (
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   patient_id TEXT REFERENCES public.patients(id) ON DELETE SET NULL,
   password_hash TEXT,
+  access_code_hash TEXT,
   last_login_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -25,10 +25,13 @@ import { TasksPage } from './pages/TasksPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { FinancePage } from './pages/FinancePage';
 import { StatisticsPage } from './pages/StatisticsPage';
+import { GuidePage } from './pages/GuidePage';
 import { AdminPage } from './pages/AdminPage';
 
 function isModuleAllowed(user: PublicUser, module: NavModuleId): boolean {
   switch (module) {
+    case 'guide':
+      return true;
     case 'patient-portal':
       return user.roles.includes('PATIENT');
     case 'dashboard':
@@ -350,6 +353,8 @@ export default function App() {
 
   const renderModule = () => {
     switch (activeModule) {
+      case 'guide':
+        return <GuidePage />;
       case 'patient-portal':
         return <PatientPortalPage user={user} notify={notify} />;
       case 'patients':

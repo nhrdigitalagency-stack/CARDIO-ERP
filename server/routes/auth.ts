@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { getEnvConfig } from '../config/env';
 import { repository } from '../repositories/SupabaseRepository';
 import {
+  ACCESS_CODE_PATTERN,
   checkLoginRateLimit,
   clearFailedLogins,
   CSRF_COOKIE_NAME,
   generateCsrfToken,
+  hashAccessCode,
   hashPassword,
   recordFailedLogin,
   revokeSessionToken,
@@ -21,10 +23,13 @@ import { CLINIC_DEFAULTS } from '../../src/shared/constants';
 
 export const authRouter = Router();
 
-const loginSchema = z.object({
-  identifier: z.string().min(2, "Identifiant ou e-mail requis"),
-  password: z.string().min(4, 'Mot de passe requis'),
-});
+const loginSchema = z.union([
+  z.object({ code: z.string().trim().regex(ACCESS_CODE_PATTERN, 'Code de connexion invalide') }),
+  z.object({
+    identifier: z.string().min(2, 'Identifiant ou e-mail requis'),
+    password: z.string().min(4, 'Mot de passe requis'),
+  }),
+]);
 
 const forgotSchema = z.object({
   email: z.string().email('Adresse e-mail invalide'),
@@ -59,7 +64,8 @@ authRouter.post('/login', requireSupabaseConfigured, async (req, res) => {
     return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Données invalides' });
   }
 
-  const { identifier, password } = parsed.data;
+  const credentials = parsed.data;
+  const identifier = 'code' in credentials ? 'connexion par code' : credentials.identifier;
   const rateKey = `${req.clientIp}:${identifier.toLowerCase().trim()}`;
   const rateCheck = checkLoginRateLimit(rateKey);
   if (!rateCheck.allowed) {
@@ -77,8 +83,12 @@ authRouter.post('/login', requireSupabaseConfigured, async (req, res) => {
   }
 
   try {
-    const user = await repository.findUserByIdentifier(identifier);
-    if (!user || !user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+    const user = 'code' in credentials
+      ? await repository.findUserByAccessCodeHash(hashAccessCode(credentials.code))
+      : await repository.findUserByIdentifier(credentials.identifier);
+    const valid = user && ('code' in credentials
+      || (user.passwordHash && await verifyPassword(credentials.password, user.passwordHash)));
+    if (!valid || !user) {
       const fail = recordFailedLogin(rateKey);
       await logAuditSafe(
         req,
@@ -91,7 +101,7 @@ authRouter.post('/login', requireSupabaseConfigured, async (req, res) => {
       return res.status(401).json({
         error: fail.locked
           ? 'Compte temporairement verrouillé suite à plusieurs échecs.'
-          : 'Identifiant ou mot de passe incorrect.',
+          : 'code' in credentials ? 'Code de connexion incorrect.' : 'Identifiant ou mot de passe incorrect.',
       });
     }
 

@@ -92,6 +92,7 @@ export const AdminPage: React.FC<{
   const [loading, setLoading] = useState(true);
 
   const [saving, setSaving] = useState(false);
+  const [newAccessCode, setNewAccessCode] = useState('');
   const [userForm, setUserForm] = useState({
     firstName: '',
     lastName: '',
@@ -101,7 +102,6 @@ export const AdminPage: React.FC<{
     username: '',
     phone: '',
     roles: ['ACCUEIL'] as RoleCode[],
-    password: '',
   });
 
   const [editTarget, setEditTarget] = useState<PublicUser | null>(null);
@@ -273,11 +273,12 @@ export const AdminPage: React.FC<{
     }
     setSaving(true);
     try {
-      await apiFetch('/api/users', {
+      const { accessCode } = await apiFetch<{ accessCode: string }>('/api/users', {
         method: 'POST',
         body: JSON.stringify(userForm),
       });
       notify('success', 'Compte utilisateur créé.');
+      setNewAccessCode(accessCode);
       setUserForm({
         firstName: '',
         lastName: '',
@@ -287,10 +288,23 @@ export const AdminPage: React.FC<{
         username: '',
         phone: '',
         roles: ['ACCUEIL'],
-        password: '',
       });
       navigate('/administration/utilisateurs');
       await load();
+    } catch (err: any) {
+      notify('error', err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRenewAccessCode = async () => {
+    if (!editTarget || !window.confirm('Générer un nouveau code et invalider le précédent ?')) return;
+    setSaving(true);
+    try {
+      const { accessCode } = await apiFetch<{ accessCode: string }>(`/api/users/${editTarget._id}/access-code`, { method: 'POST' });
+      navigate('/administration/utilisateurs');
+      setNewAccessCode(accessCode);
     } catch (err: any) {
       notify('error', err.message);
     } finally {
@@ -1013,10 +1027,6 @@ export const AdminPage: React.FC<{
               <label className="block text-xs font-medium mb-1">Spécialité / Poste</label>
               <input type="text" value={userForm.specialty} onChange={(e) => setUserForm({ ...userForm, specialty: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">Mot de passe initial (min. 8 car.) *</label>
-              <input type="password" required minLength={8} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
-            </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1.5">Rôles attribués (cumul autorisé, ex. Médecin + Administrateur)</label>
@@ -1036,6 +1046,19 @@ export const AdminPage: React.FC<{
         </form>
       </Modal>
 
+      <Modal open={Boolean(newAccessCode)} onClose={() => setNewAccessCode('')} title="Code de connexion">
+        <p className="mb-3 text-sm">Remettez ce code à son titulaire par un canal privé. Il s’affiche une seule fois.</p>
+        <input aria-label="Code de connexion généré" readOnly value={newAccessCode} className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 font-mono text-sm dark:border-slate-700" />
+        <button type="button" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(newAccessCode);
+            notify('success', 'Code copié.');
+          } catch {
+            notify('error', 'Sélectionnez le code pour le copier.');
+          }
+        }} className="mt-3 rounded-lg bg-[#073B70] px-4 py-2 text-sm font-medium text-white">Copier le code</button>
+      </Modal>
+
       {/* Edit User Modal */}
       <Modal
         open={Boolean(urlEditUserId && editTarget)}
@@ -1044,6 +1067,9 @@ export const AdminPage: React.FC<{
         subtitle={`@${editTarget?.username || ''} · ${editTarget?.email || ''}`}
       >
         <form onSubmit={handleEditUser} className="space-y-4">
+          <button type="button" disabled={saving} onClick={handleRenewAccessCode} className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700">
+            Générer un nouveau code de connexion
+          </button>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Titre</label>
