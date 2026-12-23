@@ -24,7 +24,7 @@ declare global {
 export function requireSupabaseConfigured(_req: Request, res: Response, next: NextFunction) {
   if (!isSupabaseConfigured()) {
     return res.status(503).json({
-      error: 'Base de données Supabase non configurée. Veuillez renseigner SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY.',
+      error: 'Base de données Supabase non configurée. Veuillez renseigner SUPABASE_URL et SUPABASE_SECRET_KEY.',
       code: 'SUPABASE_NOT_CONFIGURED',
     });
   }

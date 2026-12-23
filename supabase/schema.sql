@@ -3,6 +3,8 @@
 -- Exécuter ce script une seule fois dans Supabase -> SQL Editor
 -- ============================================================================
 
+BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ----------------------------------------------------------------------------
@@ -718,3 +720,37 @@ CREATE POLICY email_dispatch_staff_read ON public.email_dispatch_logs FOR SELECT
 DROP POLICY IF EXISTS email_dispatch_staff_insert ON public.email_dispatch_logs;
 CREATE POLICY email_dispatch_staff_insert ON public.email_dispatch_logs FOR INSERT TO authenticated
   WITH CHECK (public.cardio_is_staff());
+
+-- CARDIO ERP users authenticate with Express. Only the server opens these tables
+-- through the Data API, including on projects without automatic grants.
+DO $$
+DECLARE
+  table_name TEXT;
+  app_tables TEXT[] := ARRAY[
+    'roles', 'clinic_settings', 'users', 'patients', 'medical_records',
+    'medical_histories', 'allergies', 'medications', 'appointments',
+    'consultations', 'vital_signs', 'diagnoses', 'prescriptions', 'examinations',
+    'examination_results', 'medical_documents', 'follow_ups', 'tasks',
+    'notifications', 'medical_services', 'payments', 'audit_logs', 'email_dispatch_logs'
+  ];
+BEGIN
+  FOREACH table_name IN ARRAY app_tables LOOP
+    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', table_name);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
+
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime' AND NOT puballtables)
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_publication_tables AS published
+        WHERE published.pubname = 'supabase_realtime' AND published.schemaname = 'public'
+          AND published.tablename = table_name
+      ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', table_name);
+    END IF;
+  END LOOP;
+END $$;
+
+REVOKE UPDATE, DELETE ON public.audit_logs FROM service_role;
+
+NOTIFY pgrst, 'reload schema';
+
+COMMIT;

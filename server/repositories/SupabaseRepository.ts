@@ -565,9 +565,9 @@ export class SupabaseRepository implements DataRepository {
     if (!isSupabaseConfigured()) {
       throw new Error('SUPABASE_NOT_CONFIGURED');
     }
-    const key = `${cfg.supabaseUrl}|${cfg.supabaseServiceRoleKey}`;
+    const key = `${cfg.supabaseUrl}|${cfg.supabaseSecretKey}`;
     if (!this.cachedClient || this.cachedKey !== key) {
-      this.cachedClient = createClient(cfg.supabaseUrl, cfg.supabaseServiceRoleKey, {
+      this.cachedClient = createClient(cfg.supabaseUrl, cfg.supabaseSecretKey, {
         auth: {
           persistSession: false,
           autoRefreshToken: false,
@@ -583,30 +583,34 @@ export class SupabaseRepository implements DataRepository {
       return {
         ok: false,
         schemaReady: false,
-        error: 'Variables Supabase manquantes (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).',
+        error: 'Variables Supabase manquantes (SUPABASE_URL, SUPABASE_SECRET_KEY).',
       };
     }
     try {
       const sb = this.getClient();
-      const { error } = await sb.from('users').select('id', { count: 'exact', head: true });
+      const results = await Promise.all(
+        ['users', 'patients', 'appointments', 'consultations', 'examinations', 'follow_ups'].map(
+          (table) => sb.from(table).select('id').limit(0),
+        ),
+      );
+      const error = results.find((result) => result.error)?.error;
       if (error) {
-        const msg = error.message || '';
-        if (error.code === '42P01' || msg.includes('Could not find the table') || msg.includes('does not exist')) {
+        if (['PGRST205', '42P01'].includes(error.code)) {
           return {
-            ok: false,
+            ok: true,
             schemaReady: false,
             error:
               'Connexion Supabase active, mais les tables SQL ne sont pas encore créées. Exécutez le script /supabase/schema.sql dans Supabase -> SQL Editor.',
           };
         }
-        return { ok: false, schemaReady: false, error: msg || 'Erreur de connexion Supabase.' };
+        return { ok: false, schemaReady: false, error: 'Accès refusé ou indisponible. Vérifiez la clé serveur et les droits de la base Supabase.' };
       }
       return { ok: true, schemaReady: true };
-    } catch (err: any) {
+    } catch {
       return {
         ok: false,
         schemaReady: false,
-        error: err?.message || 'Impossible de contacter Supabase.',
+        error: 'Impossible de contacter Supabase.',
       };
     }
   }

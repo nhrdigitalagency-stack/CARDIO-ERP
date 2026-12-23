@@ -11,6 +11,7 @@ const SENSITIVE_KEYS = new Set([
   'newpassword',
   'confirmpassword',
   'token',
+  'setuptoken',
   'csrftoken',
   'secret',
 ]);

@@ -37,7 +37,7 @@ export function startSupabaseRealtime(): void {
 
   try {
     started = true;
-    const client = createClient(cfg.supabaseUrl, cfg.supabaseServiceRoleKey, {
+    const client = createClient(cfg.supabaseUrl, cfg.supabaseSecretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
@@ -53,8 +53,8 @@ export function startSupabaseRealtime(): void {
       )
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          // Graceful fallback: Express routes already emit direct SSE sync events
-          started = false;
+          // Realtime reconnects automatically. Express routes also emit local SSE events.
+          console.warn('[SUPABASE_REALTIME]', status);
         }
       });
   } catch (err: any) {

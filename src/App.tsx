@@ -140,7 +140,7 @@ export default function App() {
         r2Configured: false,
         r2Connected: false,
         resendConfigured: false,
-        missingEnvVars: ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'],
+        missingEnvVars: ['SUPABASE_URL', 'SUPABASE_SECRET_KEY'],
         sessionSecretConfigured: false,
         hasAnyUsers: false,
         hasDemoData: false,

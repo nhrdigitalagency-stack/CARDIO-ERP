@@ -47,6 +47,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     email: '',
     username: '',
     password: '',
+    setupToken: '',
   });
 
   const forgotOpen = route.pathname === '/login/mot-de-passe-oublie';
@@ -93,6 +94,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       });
       notify('success', 'Compte administrateur initial créé avec succès. Connectez-vous pour démarrer.');
       setIdentifier(res.email || adminForm.email);
+      setAdminForm({ ...adminForm, password: '', setupToken: '' });
       setPassword('');
       await onSystemRefresh();
     } catch (err: any) {
@@ -285,6 +287,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   value={adminForm.password}
                   onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
                   placeholder="Choisissez un mot de passe robuste"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="bootstrap-token" className="block text-xs font-medium mb-1">Code d’initialisation du serveur *</label>
+                <input
+                  id="bootstrap-token"
+                  type="password"
+                  required
+                  autoComplete="off"
+                  minLength={32}
+                  maxLength={256}
+                  value={adminForm.setupToken}
+                  onChange={(e) => setAdminForm({ ...adminForm, setupToken: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
                 />
               </div>

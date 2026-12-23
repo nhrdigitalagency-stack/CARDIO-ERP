@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import crypto from 'crypto';
 
-dotenv.config();
+dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 
 // Ephemeral fallback only used when SESSION_SECRET is unset (flagged in system status)
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
@@ -9,8 +9,8 @@ const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 export interface AppEnvConfig {
   // Supabase
   supabaseUrl: string;
-  supabaseAnonKey: string;
-  supabaseServiceRoleKey: string;
+  supabasePublishableKey: string;
+  supabaseSecretKey: string;
 
   // Cloudflare R2 (S3-compatible)
   r2AccountId: string;
@@ -37,6 +37,7 @@ export interface AppEnvConfig {
   // Security & App
   appUrl: string;
   sessionSecret: string;
+  bootstrapAdminToken: string;
   sessionSecretConfigured: boolean;
   isProduction: boolean;
   port: number;
@@ -44,8 +45,8 @@ export interface AppEnvConfig {
 
 export function getEnvConfig(): AppEnvConfig {
   const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
-  const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim() || process.env.SUPABASE_ANON_KEY?.trim() || '';
+  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
 
   const r2AccountId = (process.env.R2_ACCOUNT_ID || '').trim();
   const r2AccessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim();
@@ -84,8 +85,8 @@ export function getEnvConfig(): AppEnvConfig {
 
   return {
     supabaseUrl,
-    supabaseAnonKey,
-    supabaseServiceRoleKey,
+    supabasePublishableKey,
+    supabaseSecretKey,
     r2AccountId,
     r2AccessKeyId,
     r2SecretAccessKey,
@@ -104,6 +105,7 @@ export function getEnvConfig(): AppEnvConfig {
     whatsappDefaultCountryCode,
     appUrl,
     sessionSecret: rawSessionSecret || EPHEMERAL_SECRET,
+    bootstrapAdminToken: process.env.BOOTSTRAP_ADMIN_TOKEN?.trim() || '',
     sessionSecretConfigured: rawSessionSecret.length >= 16,
     isProduction: process.env.NODE_ENV === 'production',
     port: Number(process.env.PORT || 3000),
@@ -112,7 +114,7 @@ export function getEnvConfig(): AppEnvConfig {
 
 export function isSupabaseConfigured(): boolean {
   const cfg = getEnvConfig();
-  return Boolean(cfg.supabaseUrl && cfg.supabaseServiceRoleKey);
+  return Boolean(cfg.supabaseUrl && cfg.supabaseSecretKey);
 }
 
 export function isR2Configured(): boolean {
@@ -134,8 +136,7 @@ export function getMissingEnvVars(): string[] {
   const cfg = getEnvConfig();
   const missing: string[] = [];
   if (!cfg.supabaseUrl) missing.push('SUPABASE_URL');
-  if (!cfg.supabaseServiceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
-  if (!cfg.supabaseAnonKey) missing.push('SUPABASE_ANON_KEY');
+  if (!cfg.supabaseSecretKey) missing.push('SUPABASE_SECRET_KEY');
   if (!cfg.r2AccountId && !cfg.r2Endpoint) missing.push('R2_ACCOUNT_ID');
   if (!cfg.r2AccessKeyId) missing.push('R2_ACCESS_KEY_ID');
   if (!cfg.r2SecretAccessKey) missing.push('R2_SECRET_ACCESS_KEY');

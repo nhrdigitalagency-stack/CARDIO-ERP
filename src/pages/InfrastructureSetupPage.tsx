@@ -28,8 +28,8 @@ const ENV_BLOCKS = [
     required: true,
     vars: [
       { key: 'SUPABASE_URL', hint: 'https://votre-projet.supabase.co' },
-      { key: 'SUPABASE_SERVICE_ROLE_KEY', hint: 'Clé service_role (Settings → API)' },
-      { key: 'SUPABASE_ANON_KEY', hint: 'Clé anon / public (optionnel côté serveur)' },
+      { key: 'SUPABASE_SECRET_KEY', hint: 'Clé serveur secrète (Settings → API Keys)' },
+      { key: 'SUPABASE_PUBLISHABLE_KEY', hint: 'Clé publique utilisée par le contrôle de connexion' },
       { key: 'SESSION_SECRET', hint: 'Secret aléatoire 64 caractères (openssl rand -hex 32)' },
     ],
   },
@@ -195,7 +195,7 @@ export const InfrastructureSetupPage: React.FC<InfrastructureSetupPageProps> = (
                 {supabaseOk
                   ? 'Connecté et tables relationnelles prêtes.'
                   : !status.supabaseConfigured
-                  ? 'Variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY manquantes.'
+                  ? 'Variables SUPABASE_URL et SUPABASE_SECRET_KEY manquantes.'
                   : !status.supabaseSchemaReady
                   ? status.supabaseError || 'Base joignable mais le script supabase/schema.sql doit être exécuté.'
                   : status.supabaseError || 'Connexion Supabase échouée.'}

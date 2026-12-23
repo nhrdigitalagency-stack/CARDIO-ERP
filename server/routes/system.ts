@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -36,6 +37,7 @@ const bootstrapAdminSchema = z.object({
     .regex(/^[a-z0-9._-]{3,40}$/, 'Identifiant invalide (3-40 caractères, lettres/chiffres/._-)'),
   phone: z.string().trim().max(40).optional(),
   specialty: z.string().trim().max(100).optional(),
+  setupToken: z.string().trim().min(32).max(256),
   password: z.string().min(8, 'Le mot de passe doit contenir au moins 8 caractères.').max(128),
 });
 
@@ -108,7 +110,7 @@ systemRouter.post('/test-connections', async (_req, res) => {
 
   const supabaseResult = supabaseConfigured
     ? await repository.testConnection()
-    : { ok: false, schemaReady: false, error: 'SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquants.' };
+    : { ok: false, schemaReady: false, error: 'SUPABASE_URL / SUPABASE_SECRET_KEY manquants.' };
 
   const r2Result = r2Configured
     ? await testR2Connection()
@@ -156,6 +158,20 @@ systemRouter.get('/schema-sql', async (_req, res) => {
 
 // One-time initial administrator setup — permanently locked once any user exists in Supabase
 systemRouter.post('/bootstrap-admin', requireSupabaseConfigured, async (req, res) => {
+  const configuredToken = getEnvConfig().bootstrapAdminToken;
+  if (configuredToken.length < 32 || configuredToken.length > 256) {
+    return res.status(503).json({ error: 'Renseignez BOOTSTRAP_ADMIN_TOKEN sur le serveur pour initialiser le cabinet.' });
+  }
+
+  const parsed = bootstrapAdminSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Données invalides.' });
+  }
+  const tokenDigest = (token: string) => createHash('sha256').update(token).digest();
+  if (!timingSafeEqual(tokenDigest(parsed.data.setupToken), tokenDigest(configuredToken))) {
+    return res.status(403).json({ error: 'Code d’initialisation incorrect.' });
+  }
+
   if (bootstrapAdminInFlight) {
     return res.status(409).json({ error: 'Initialisation déjà en cours.' });
   }
@@ -166,11 +182,6 @@ systemRouter.post('/bootstrap-admin', requireSupabaseConfigured, async (req, res
       return res.status(403).json({
         error: 'Un compte administrateur existe déjà. Connectez-vous pour gérer les utilisateurs.',
       });
-    }
-
-    const parsed = bootstrapAdminSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Données invalides.' });
     }
 
     const data = parsed.data;
